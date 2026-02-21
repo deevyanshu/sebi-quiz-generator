@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SEBI Grade A Mock Gen</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background: #f8fafc; }
+        .option-card:hover { border-color: #3b82f6; background-color: #eff6ff; }
+        .correct { border-color: #10b981 !important; background-color: #d1fae5 !important; }
+        .wrong { border-color: #ef4444 !important; background-color: #fee2e2 !important; }
+        .selected-wrong { border-color: #ef4444 !important; background-color: #fee2e2 !important; outline: 2px solid #ef4444; }
+        .no-select { user-select: none; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-3xl mx-auto">
+        <!-- Header -->
+        <div class="text-center mb-10">
+            <h1 class="text-3xl font-bold text-slate-800">SEBI Grade A Quiz Generator</h1>
+            <p class="text-slate-500 mt-2">Upload your study material to generate exam-level MCQs</p>
+        </div>
+
+        <!-- Setup Section -->
+        <div id="setup-section" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-8">
+            <!-- API Key Input -->
+            <div class="mb-6">
+                <label class="block text-sm font-semibold text-slate-700 mb-2">1. Enter Gemini API Key</label>
+                <input type="password" id="api-key-input" placeholder="Paste your API key here..." 
+                    class="w-full p-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm"/>
+                <p class="text-[10px] text-slate-400 mt-1 uppercase tracking-wider font-semibold">Your key is stored locally in your browser.</p>
+            </div>
+
+            <!-- File Upload -->
+            <div class="mb-6">
+                <label class="block text-sm font-semibold text-slate-700 mb-2">2. Upload PDF Documents (Multiple allowed)</label>
+                <div class="border-2 border-dashed border-slate-200 rounded-xl p-8 text-center hover:border-blue-400 transition-colors bg-slate-50 relative">
+                    <input type="file" id="pdf-upload" accept="application/pdf" multiple class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"/>
+                    <div class="text-slate-500">
+                        <p class="font-medium">Click or drag PDFs here</p>
+                        <p class="text-xs mt-1 text-slate-400">Finance, Management, Companies Act, etc.</p>
+                    </div>
+                </div>
+                <div id="file-list" class="mt-4 space-y-2"></div>
+            </div>
+
+            <button id="generate-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-xl transition-all disabled:bg-slate-300 flex items-center justify-center gap-2">
+                <span>Generate SEBI Level Quiz</span>
+            </button>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loading-section" class="hidden text-center p-12">
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+            <p id="loading-text" class="text-slate-600 font-medium italic">Analyzing content and framing high-difficulty questions...</p>
+        </div>
+
+        <!-- Quiz Container -->
+        <div id="quiz-container" class="hidden space-y-6 no-select">
+            <div class="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-200 sticky top-4 z-10 shadow-sm">
+                <span id="question-progress" class="font-semibold text-slate-700 text-sm">Question 1 of 5</span>
+                <span id="score-display" class="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">Score: 0</span>
+            </div>
+
+            <div id="question-card" class="bg-white rounded-2xl shadow-md border border-slate-200 p-8">
+                <h2 id="question-text" class="text-lg font-bold text-slate-800 mb-6 leading-relaxed"></h2>
+                <div id="options-list" class="space-y-3"></div>
+                
+                <div id="feedback-area" class="hidden mt-6 p-5 rounded-xl text-sm leading-relaxed border border-transparent"></div>
+
+                <div class="flex gap-4 mt-8">
+                    <button id="prev-btn" class="hidden flex-1 bg-slate-200 text-slate-700 py-4 rounded-xl font-bold hover:bg-slate-300 transition-transform active:scale-95">
+                        Previous
+                    </button>
+                    <button id="next-btn" class="hidden flex-1 bg-slate-800 text-white py-4 rounded-xl font-bold hover:bg-slate-900 shadow-lg transition-transform active:scale-95">
+                        Continue
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Result Section -->
+        <div id="result-section" class="hidden text-center bg-white rounded-2xl shadow-xl p-12 border border-slate-200">
+            <div class="text-6xl mb-4">🏆</div>
+            <h2 class="text-3xl font-bold text-slate-800 mb-2">Quiz Completed</h2>
+            <p id="final-score" class="text-xl text-slate-600 mb-8"></p>
+            <div class="flex flex-col gap-3">
+                <button onclick="location.reload()" class="bg-blue-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-blue-700 transition-all">Start New Session</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const modelName = "gemini-2.5-flash-preview-09-2025";
+        
+        let quizData = [];
+        let userAnswers = []; 
+        let currentQuestionIndex = 0;
+        let score = 0;
+
+        const setupSection = document.getElementById('setup-section');
+        const loadingSection = document.getElementById('loading-section');
+        const quizContainer = document.getElementById('quiz-container');
+        const resultSection = document.getElementById('result-section');
+        const generateBtn = document.getElementById('generate-btn');
+        const fileInput = document.getElementById('pdf-upload');
+        const apiKeyInput = document.getElementById('api-key-input');
+        const fileListDisplay = document.getElementById('file-list');
+        const prevBtn = document.getElementById('prev-btn');
+        const nextBtn = document.getElementById('next-btn');
+
+        // Load saved API key
+        if (localStorage.getItem('gemini_api_key')) {
+            apiKeyInput.value = localStorage.getItem('gemini_api_key');
+        }
+
+        fileInput.addEventListener('change', () => {
+            fileListDisplay.innerHTML = '';
+            Array.from(fileInput.files).forEach(file => {
+                const div = document.createElement('div');
+                div.className = 'flex items-center justify-between bg-white border border-slate-200 p-2 px-3 rounded-lg text-sm';
+                div.innerHTML = `<span class="truncate pr-4">📄 ${file.name}</span> <span class="text-slate-400 text-xs whitespace-nowrap">${(file.size / 1024).toFixed(0)} KB</span>`;
+                fileListDisplay.appendChild(div);
+            });
+        });
+
+        const fileToBase64 = (file) => new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = () => resolve(reader.result.split(',')[1]);
+            reader.onerror = error => reject(error);
+        });
+
+        async function callGemini(payload, userApiKey, retries = 5) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${userApiKey}`;
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (response.ok) return await response.json();
+                    const errData = await response.json();
+                    if (response.status === 400) throw new Error(errData.error?.message || 'Invalid Request');
+                    if (response.status === 403) throw new Error('Invalid API Key');
+                    if (response.status === 429) throw new Error('Quota exceeded');
+                } catch (e) {
+                    if (i === retries - 1 || e.message === 'Invalid API Key') throw e;
+                    await new Promise(r => setTimeout(r, Math.pow(2, i) * 1000));
+                }
+            }
+        }
+
+        generateBtn.addEventListener('click', async () => {
+            const files = fileInput.files;
+            const key = apiKeyInput.value.trim();
+
+            if (!key) return alert("Please enter your Gemini API Key.");
+            if (files.length === 0) return alert("Please upload at least one PDF document.");
+
+            // Save key for next time
+            localStorage.setItem('gemini_api_key', key);
+
+            setupSection.classList.add('hidden');
+            loadingSection.classList.remove('hidden');
+
+            try {
+                const fileParts = await Promise.all(Array.from(files).map(async (file) => {
+                    const base64Data = await fileToBase64(file);
+                    return { inlineData: { mimeType: "application/pdf", data: base64Data } };
+                }));
+
+                const systemPrompt = `You are a SEBI Grade A Examination Expert.
+                Generate exactly 50-question MCQ quiz based ONLY on the provided document(s). 
+                
+                
+                EXAM STANDARDS:
+                - Difficulty: High. Focus on conceptual clarity and regulatory nuances.
+                - Options: Exactly 5 options (A, B, C, D, E).
+                - Explanations: Provide a comprehensive explanation for the correct answer.
+                
+                RESPONSE FORMAT:
+                Return ONLY valid JSON.
+                {
+                    "quiz": [
+                        {
+                            "question": "...",
+                            "options": ["...", "...", "...", "...", "..."],
+                            "correctIndex": 0,
+                            "explanation": "..."
+                        }
+                    ]
+                }`;
+
+                const payload = {
+                    contents: [{
+                        parts: [
+                            { text: "Frame high-difficulty SEBI Grade A questions based on these documents." },
+                            ...fileParts
+                        ]
+                    }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    generationConfig: { 
+                        responseMimeType: "application/json",
+                        temperature: 0.7
+                    }
+                };
+
+                const result = await callGemini(payload, key);
+                const rawResponse = result.candidates[0].content.parts[0].text;
+                quizData = JSON.parse(rawResponse).quiz;
+                userAnswers = new Array(quizData.length).fill(null);
+                
+                startQuiz();
+            } catch (error) {
+                console.error(error);
+                alert("Error: " + error.message);
+                setupSection.classList.remove('hidden');
+                loadingSection.classList.add('hidden');
+            }
+        });
+
+        function startQuiz() {
+            loadingSection.classList.add('hidden');
+            quizContainer.classList.remove('hidden');
+            currentQuestionIndex = 0;
+            score = 0;
+            renderQuestion();
+        }
+
+        function renderQuestion() {
+            const q = quizData[currentQuestionIndex];
+            const answeredIndex = userAnswers[currentQuestionIndex];
+            
+            document.getElementById('question-progress').innerText = `Question ${currentQuestionIndex + 1} of ${quizData.length}`;
+            document.getElementById('question-text').innerText = q.question;
+            
+            if (currentQuestionIndex > 0) {
+                prevBtn.classList.remove('hidden');
+            } else {
+                prevBtn.classList.add('hidden');
+            }
+
+            const optionsList = document.getElementById('options-list');
+            optionsList.innerHTML = '';
+
+            q.options.forEach((opt, index) => {
+                const btn = document.createElement('button');
+                btn.className = "option-card w-full text-left p-4 rounded-xl border-2 border-slate-200 transition-all font-medium text-slate-700 bg-white";
+                btn.innerHTML = `<span class="inline-block w-6 text-slate-400 font-bold">${String.fromCharCode(65 + index)}.</span> ${opt}`;
+                
+                if (answeredIndex !== null) {
+                    if (index === q.correctIndex) {
+                        btn.classList.add('correct');
+                    } else if (index === answeredIndex) {
+                        btn.classList.add('wrong');
+                    }
+                    btn.disabled = true;
+                } else {
+                    btn.onclick = () => handleAnswer(index, btn);
+                }
+                optionsList.appendChild(btn);
+            });
+
+            if (answeredIndex !== null) {
+                showFeedback(answeredIndex === q.correctIndex, q);
+                nextBtn.classList.remove('hidden');
+                nextBtn.innerText = currentQuestionIndex === quizData.length - 1 ? "Finish Quiz" : "Next Question";
+            } else {
+                document.getElementById('feedback-area').classList.add('hidden');
+                nextBtn.classList.add('hidden');
+            }
+        }
+
+        function handleAnswer(selectedIndex, element) {
+            if (userAnswers[currentQuestionIndex] !== null) return;
+            
+            userAnswers[currentQuestionIndex] = selectedIndex;
+            const q = quizData[currentQuestionIndex];
+            const optionsButtons = document.querySelectorAll('.option-card');
+            const isCorrect = selectedIndex === q.correctIndex;
+
+            if (isCorrect) {
+                score++;
+                element.classList.add('correct');
+            } else {
+                element.classList.add('wrong');
+                optionsButtons[q.correctIndex].classList.add('correct');
+            }
+
+            showFeedback(isCorrect, q);
+            document.getElementById('score-display').innerText = `Score: ${score}`;
+            nextBtn.classList.remove('hidden');
+            nextBtn.innerText = currentQuestionIndex === quizData.length - 1 ? "Finish Quiz" : "Next Question";
+            optionsButtons.forEach(btn => btn.disabled = true);
+        }
+
+        function showFeedback(isCorrect, questionObj) {
+            const area = document.getElementById('feedback-area');
+            area.classList.remove('hidden');
+            
+            if (isCorrect) {
+                area.className = "mt-6 p-5 rounded-xl text-sm leading-relaxed bg-green-50 border border-green-200 text-green-800";
+                area.innerHTML = `<div class="flex items-center gap-2 mb-2 font-bold">✓ Correct!</div>`;
+            } else {
+                area.className = "mt-6 p-5 rounded-xl text-sm leading-relaxed bg-red-50 border border-red-200 text-red-800";
+                area.innerHTML = `<div class="flex items-center gap-2 mb-2 font-bold">✗ Incorrect</div>
+                                 <p class="mb-2"><strong>Correct Answer:</strong> ${questionObj.options[questionObj.correctIndex]}</p>`;
+            }
+            area.innerHTML += `<div class="mt-2 pt-2 border-t border-current opacity-80"><strong>Explanation:</strong> ${questionObj.explanation}</div>`;
+        }
+
+        nextBtn.addEventListener('click', () => {
+            if (currentQuestionIndex < quizData.length - 1) {
+                currentQuestionIndex++;
+                renderQuestion();
+            } else {
+                showFinalResults();
+            }
+        });
+
+        prevBtn.addEventListener('click', () => {
+            if (currentQuestionIndex > 0) {
+                currentQuestionIndex--;
+                renderQuestion();
+            }
+        });
+
+        function showFinalResults() {
+            quizContainer.classList.add('hidden');
+            resultSection.classList.remove('hidden');
+            const percentage = (score / quizData.length) * 100;
+            let message = percentage >= 80 ? "Excellent Mastery!" : percentage >= 50 ? "Good Effort!" : "Keep Studying!";
+            document.getElementById('final-score').innerText = `${message} You scored ${score} out of ${quizData.length}.`;
+        }
+    </script>
+</body>
+</html>
